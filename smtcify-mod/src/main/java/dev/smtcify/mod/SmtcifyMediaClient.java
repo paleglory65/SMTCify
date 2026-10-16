@@ -146,6 +146,7 @@ public final class SmtcifyMediaClient {
 
         MediaInfo next = new MediaInfo(
                 true,
+                true,
                 source,
                 getString(json, "player", source),
                 getString(json, "title", "Título desconocido"),
@@ -181,6 +182,10 @@ public final class SmtcifyMediaClient {
     }
 
     public static final class MediaInfo {
+        // true si el puente respondió; false si está desconectado.
+        public final boolean connected;
+
+        // true si además hay una sesión multimedia con datos.
         public final boolean available;
         public final String source;
         public final String player;
@@ -191,6 +196,7 @@ public final class SmtcifyMediaClient {
         public final String message;
 
         private MediaInfo(
+                boolean connected,
                 boolean available,
                 String source,
                 String player,
@@ -200,6 +206,7 @@ public final class SmtcifyMediaClient {
                 String status,
                 String message
         ) {
+            this.connected = connected;
             this.available = available;
             this.source = source;
             this.player = player;
@@ -216,14 +223,14 @@ public final class SmtcifyMediaClient {
 
         private static MediaInfo disconnected() {
             return new MediaInfo(
-                    false, "", "", "", "", "", "",
+                    false, false, "", "", "", "", "", "",
                     "Bridge desconectado"
             );
         }
 
         private static MediaInfo noSession(String message) {
             return new MediaInfo(
-                    false, "", "", "", "", "", "",
+                    true, false, "", "", "", "", "", "",
                     message
             );
         }
