@@ -1,4 +1,3 @@
-
 package dev.smtcify.mod;
 
 import com.google.gson.JsonObject;
@@ -16,6 +15,15 @@ public final class SmtcifyMediaClient {
     private static final String STATUS_URL =
             "http://127.0.0.1:17643/status";
 
+    private static final int CONNECT_TIMEOUT_MS = 1500;
+    private static final int READ_TIMEOUT_MS = 2000;
+
+    // Fallos seguidos antes de marcar el bridge como desconectado.
+    private static final int MAX_FAILURES = 4;
+
+    // Consultas seguidas en "Stopped" que se ignoran (cambio de pista).
+    private static final int STOPPED_GRACE_POLLS = 2;
+
     private static final ScheduledExecutorService EXECUTOR =
             Executors.newSingleThreadScheduledExecutor(runnable -> {
                 Thread thread = new Thread(runnable, "SMTCify-Media-Poll");
@@ -25,6 +33,11 @@ public final class SmtcifyMediaClient {
 
     private static volatile MediaInfo current = MediaInfo.disconnected();
     private static boolean started;
+
+    // Solo se tocan desde el hilo del executor.
+    private static int failures;
+    private static int stoppedPolls;
+    private static boolean bridgeUp;
 
     private SmtcifyMediaClient() {
     }
@@ -56,54 +69,103 @@ public final class SmtcifyMediaClient {
                     .openConnection();
 
             connection.setRequestMethod("GET");
-            connection.setConnectTimeout(700);
-            connection.setReadTimeout(700);
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setUseCaches(false);
 
-            if (connection.getResponseCode() != 200) {
-                current = MediaInfo.disconnected();
+            int code = connection.getResponseCode();
+
+            if (code != 200) {
+                markFailure("HTTP " + code);
                 return;
             }
 
+            String response;
+
             try (InputStream input = connection.getInputStream()) {
-                String response = new String(
+                response = new String(
                         input.readAllBytes(),
                         StandardCharsets.UTF_8
                 );
-
-                JsonObject json = JsonParser.parseString(response)
-                        .getAsJsonObject();
-
-                boolean available = json.has("available")
-                        && json.get("available").getAsBoolean();
-
-                if (!available) {
-                    String message = getString(
-                            json, "message",
-                            "No hay una sesión multimedia activa."
-                    );
-
-                    current = MediaInfo.noSession(message);
-                    return;
-                }
-
-                current = new MediaInfo(
-                        true,
-                        getString(json, "source", "Multimedia"),
-                        getString(json, "title", "Título desconocido"),
-                        getString(json, "artist", "Artista desconocido"),
-                        getString(json, "album", ""),
-                        getString(json, "status", "Desconocido"),
-                        ""
-                );
             }
+
+            JsonObject json = JsonParser.parseString(response)
+                    .getAsJsonObject();
+
+            markUp();
+            applyStatus(json);
         } catch (Exception exception) {
-            current = MediaInfo.disconnected();
+            markFailure(exception.getClass().getSimpleName());
         } finally {
             if (connection != null) {
                 connection.disconnect();
             }
         }
+    }
+
+    private static void markUp() {
+        failures = 0;
+
+        if (!bridgeUp) {
+            bridgeUp = true;
+            System.out.println("[SMTCify] Bridge conectado.");
+        }
+    }
+
+    private static void markFailure(String reason) {
+        failures++;
+
+        if (failures < MAX_FAILURES) {
+            // Un fallo suelto no borra lo que ya se estaba mostrando.
+            return;
+        }
+
+        current = MediaInfo.disconnected();
+
+        if (bridgeUp) {
+            bridgeUp = false;
+            System.out.println("[SMTCify] Bridge desconectado: " + reason);
+        }
+    }
+
+    private static void applyStatus(JsonObject json) {
+        boolean available = json.has("available")
+                && json.get("available").getAsBoolean();
+
+        if (!available) {
+            stoppedPolls = 0;
+
+            current = MediaInfo.noSession(getString(
+                    json, "message",
+                    "No hay una sesión multimedia activa."
+            ));
+            return;
+        }
+
+        String source = getString(json, "source", "Multimedia");
+
+        MediaInfo next = new MediaInfo(
+                true,
+                source,
+                getString(json, "player", source),
+                getString(json, "title", "Título desconocido"),
+                getString(json, "artist", "Artista desconocido"),
+                getString(json, "album", ""),
+                getString(json, "status", "Desconocido"),
+                ""
+        );
+
+        if (next.isStopped() && current.available && !current.isStopped()) {
+            stoppedPolls++;
+
+            if (stoppedPolls <= STOPPED_GRACE_POLLS) {
+                return;
+            }
+        } else if (!next.isStopped()) {
+            stoppedPolls = 0;
+        }
+
+        current = next;
     }
 
     private static String getString(
@@ -121,6 +183,7 @@ public final class SmtcifyMediaClient {
     public static final class MediaInfo {
         public final boolean available;
         public final String source;
+        public final String player;
         public final String title;
         public final String artist;
         public final String album;
@@ -130,6 +193,7 @@ public final class SmtcifyMediaClient {
         private MediaInfo(
                 boolean available,
                 String source,
+                String player,
                 String title,
                 String artist,
                 String album,
@@ -138,6 +202,7 @@ public final class SmtcifyMediaClient {
         ) {
             this.available = available;
             this.source = source;
+            this.player = player;
             this.title = title;
             this.artist = artist;
             this.album = album;
@@ -145,16 +210,20 @@ public final class SmtcifyMediaClient {
             this.message = message;
         }
 
+        private boolean isStopped() {
+            return "Stopped".equalsIgnoreCase(status);
+        }
+
         private static MediaInfo disconnected() {
             return new MediaInfo(
-                    false, "", "", "", "", "",
+                    false, "", "", "", "", "", "",
                     "Bridge desconectado"
             );
         }
 
         private static MediaInfo noSession(String message) {
             return new MediaInfo(
-                    false, "", "", "", "", "",
+                    false, "", "", "", "", "", "",
                     message
             );
         }

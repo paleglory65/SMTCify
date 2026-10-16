@@ -30,7 +30,6 @@ public final class SmtcifyHud {
             net.minecraft.client.gui.GuiGraphicsExtractor graphics,
             net.minecraft.client.DeltaTracker deltaTracker
     ) {
-        System.out.println("[SMTCify] Renderizando HUD");
         if (!SmtcifySettings.hudEnabled) {
             return;
         }
