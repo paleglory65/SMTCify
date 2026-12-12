@@ -153,7 +153,9 @@ public final class SmtcifyMediaClient {
                 getString(json, "artist", "Artista desconocido"),
                 getString(json, "album", ""),
                 getString(json, "status", "Desconocido"),
-                ""
+                "",
+                getDouble(json, "positionSeconds", 0.0),
+                getDouble(json, "durationSeconds", 0.0)
         );
 
         if (next.isStopped() && current.available && !current.isStopped()) {
@@ -181,6 +183,23 @@ public final class SmtcifyMediaClient {
         return json.get(key).getAsString();
     }
 
+    private static double getDouble(
+            JsonObject json,
+            String key,
+            double fallback
+    ) {
+        if (!json.has(key) || json.get(key).isJsonNull()) {
+            return fallback;
+        }
+
+        try {
+            double value = json.get(key).getAsDouble();
+            return Double.isFinite(value) ? value : fallback;
+        } catch (RuntimeException exception) {
+            return fallback;
+        }
+    }
+
     public static final class MediaInfo {
         // true si el puente respondió; false si está desconectado.
         public final boolean connected;
@@ -194,6 +213,8 @@ public final class SmtcifyMediaClient {
         public final String album;
         public final String status;
         public final String message;
+        public final double positionSeconds;
+        public final double durationSeconds;
 
         private MediaInfo(
                 boolean connected,
@@ -204,7 +225,9 @@ public final class SmtcifyMediaClient {
                 String artist,
                 String album,
                 String status,
-                String message
+                String message,
+                double positionSeconds,
+                double durationSeconds
         ) {
             this.connected = connected;
             this.available = available;
@@ -215,6 +238,8 @@ public final class SmtcifyMediaClient {
             this.album = album;
             this.status = status;
             this.message = message;
+            this.positionSeconds = positionSeconds;
+            this.durationSeconds = durationSeconds;
         }
 
         private boolean isStopped() {
@@ -224,14 +249,14 @@ public final class SmtcifyMediaClient {
         private static MediaInfo disconnected() {
             return new MediaInfo(
                     false, false, "", "", "", "", "", "",
-                    "Bridge desconectado"
+                    "Bridge desconectado", 0.0, 0.0
             );
         }
 
         private static MediaInfo noSession(String message) {
             return new MediaInfo(
                     true, false, "", "", "", "", "", "",
-                    message
+                    message, 0.0, 0.0
             );
         }
     }

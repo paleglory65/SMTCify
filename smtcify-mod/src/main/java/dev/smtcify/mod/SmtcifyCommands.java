@@ -1,4 +1,3 @@
-
 package dev.smtcify.mod;
 
 import com.google.gson.JsonObject;
@@ -18,6 +17,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class SmtcifyCommands {
     private static final String COMMAND_URL =
@@ -35,6 +36,16 @@ public final class SmtcifyCommands {
                 thread.setDaemon(true);
                 return thread;
             });
+
+    // Un solo comando de la tarjeta a la vez. Se libera siempre en finally.
+    private static final AtomicBoolean HUD_COMMAND_BUSY =
+            new AtomicBoolean(false);
+
+    // Los errores de la tarjeta avisan en el chat como máximo cada 10 s.
+    private static final AtomicLong LAST_HUD_ERROR_NOTICE =
+            new AtomicLong(0L);
+
+    private static final long HUD_ERROR_NOTICE_INTERVAL_MS = 10_000L;
 
     private SmtcifyCommands() {
     }
@@ -60,18 +71,69 @@ public final class SmtcifyCommands {
         );
     }
 
+    // Comandos de chat: se comportan igual que antes.
     private static int send(String action) {
         tell("Enviando comando multimedia: " + action + "...");
-        EXECUTOR.execute(() -> sendRequest(action));
+        EXECUTOR.execute(() -> sendRequest(action, true));
         return Command.SINGLE_SUCCESS;
     }
 
-    private static void sendRequest(String action) {
+    // Botones de la tarjeta: sin mensajes en el chat salvo errores, y como
+    // máximo uno cada 10 s. Devuelve false si ya hay un comando de la
+    // tarjeta en curso o si no se pudo encolar.
+    public static boolean sendFromHud(String action) {
+        if (!HUD_COMMAND_BUSY.compareAndSet(false, true)) {
+            return false;
+        }
+
+        try {
+            EXECUTOR.execute(() -> {
+                try {
+                    sendRequest(action, false);
+                } finally {
+                    HUD_COMMAND_BUSY.set(false);
+                }
+            });
+            return true;
+        } catch (RuntimeException exception) {
+            HUD_COMMAND_BUSY.set(false);
+            return false;
+        }
+    }
+
+    // Errores: en el chat si viene de un comando; limitados en el tiempo si
+    // viene de la tarjeta (y siempre a la consola).
+    private static void reportError(boolean fromChat, String message) {
+        if (fromChat) {
+            tell(message);
+            return;
+        }
+
+        System.out.println("[SMTCify] " + message);
+
+        long now = System.currentTimeMillis();
+
+        while (true) {
+            long previous = LAST_HUD_ERROR_NOTICE.get();
+
+            if (now - previous < HUD_ERROR_NOTICE_INTERVAL_MS) {
+                return;
+            }
+
+            if (LAST_HUD_ERROR_NOTICE.compareAndSet(previous, now)) {
+                tell(message);
+                return;
+            }
+        }
+    }
+
+    private static void sendRequest(String action, boolean fromChat) {
         HttpURLConnection connection = null;
 
         try {
             if (!Files.isRegularFile(TOKEN_PATH)) {
-                tell("No se encontró el token del bridge: " + TOKEN_PATH);
+                reportError(fromChat,
+                        "No se encontró el token del bridge: " + TOKEN_PATH);
                 return;
             }
 
@@ -80,15 +142,8 @@ public final class SmtcifyCommands {
                     StandardCharsets.UTF_8
             ).replace("\uFEFF", "").trim();
 
-            System.out.println("[SMTCify Debug] Ruta del token: "
-                    + TOKEN_PATH.toAbsolutePath());
-            System.out.println("[SMTCify Debug] Longitud del token: "
-                    + token.length());
-            System.out.println("[SMTCify Debug] Token vacío: "
-                    + token.isEmpty());
-
             if (token.isEmpty()) {
-                tell("El token del bridge está vacío.");
+                reportError(fromChat, "El token del bridge está vacío.");
                 return;
             }
 
@@ -109,10 +164,6 @@ public final class SmtcifyCommands {
 
             int code = connection.getResponseCode();
 
-            System.out.println("[SMTCify Debug] URL: "
-                    + connection.getURL());
-            System.out.println("[SMTCify Debug] HTTP: " + code);
-
             InputStream stream = code >= 200 && code < 400
                     ? connection.getInputStream()
                     : connection.getErrorStream();
@@ -129,6 +180,11 @@ public final class SmtcifyCommands {
             }
 
             if (code >= 200 && code < 300) {
+                if (!fromChat) {
+                    // La tarjeta no escribe nada en el chat cuando todo sale bien.
+                    return;
+                }
+
                 String message = "Comando enviado: " + action + ".";
 
                 try {
@@ -145,17 +201,17 @@ public final class SmtcifyCommands {
 
                 tell(message);
             } else {
-                System.out.println("[SMTCify Debug] Respuesta del bridge: "
+                System.out.println("[SMTCify] Respuesta del bridge: "
                         + body);
 
-                tell("El bridge rechazó '" + action
+                reportError(fromChat, "El bridge rechazó '" + action
                         + "' (HTTP " + code + ").");
             }
         } catch (Exception exception) {
-            System.out.println("[SMTCify Debug] Error al enviar '"
+            System.out.println("[SMTCify] Error al enviar '"
                     + action + "': " + exception);
 
-            tell("Error al enviar '" + action + "': "
+            reportError(fromChat, "Error al enviar '" + action + "': "
                     + exception.getClass().getSimpleName() + ".");
         } finally {
             if (connection != null) {
