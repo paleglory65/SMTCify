@@ -26,6 +26,7 @@ public final class SmtcifyConfigScreen extends Screen {
                     SmtcifySettings.hudEnabled =
                             !SmtcifySettings.hudEnabled;
                     button.setMessage(hudLabel());
+                    SmtcifySettings.save();
                 })
                 .bounds(x, y, buttonWidth, buttonHeight)
                 .build());
@@ -36,6 +37,7 @@ public final class SmtcifyConfigScreen extends Screen {
                     SmtcifySettings.chatNotifications =
                             !SmtcifySettings.chatNotifications;
                     button.setMessage(chatLabel());
+                    SmtcifySettings.save();
                 })
                 .bounds(x, y + 26, buttonWidth, buttonHeight)
                 .build());
@@ -50,6 +52,7 @@ public final class SmtcifyConfigScreen extends Screen {
                     }
 
                     button.setMessage(opacityLabel());
+                    SmtcifySettings.save();
                 })
                 .bounds(x, y + 52, buttonWidth, buttonHeight)
                 .build());

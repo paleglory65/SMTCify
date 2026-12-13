@@ -73,7 +73,10 @@ public final class SmtcifyCommands {
 
     // Comandos de chat: se comportan igual que antes.
     private static int send(String action) {
-        tell("Enviando comando multimedia: " + action + "...");
+        if (SmtcifySettings.chatNotifications) {
+            tell("Enviando comando multimedia: " + action + "...");
+        }
+
         EXECUTOR.execute(() -> sendRequest(action, true));
         return Command.SINGLE_SUCCESS;
     }
@@ -121,7 +124,10 @@ public final class SmtcifyCommands {
             }
 
             if (LAST_HUD_ERROR_NOTICE.compareAndSet(previous, now)) {
-                tell(message);
+                if (SmtcifySettings.chatNotifications) {
+                    tell(message);
+                }
+
                 return;
             }
         }
@@ -199,7 +205,9 @@ public final class SmtcifyCommands {
                     // La respuesta HTTP basta si no viene en JSON.
                 }
 
-                tell(message);
+                if (SmtcifySettings.chatNotifications) {
+                    tell(message);
+                }
             } else {
                 System.out.println("[SMTCify] Respuesta del bridge: "
                         + body);
