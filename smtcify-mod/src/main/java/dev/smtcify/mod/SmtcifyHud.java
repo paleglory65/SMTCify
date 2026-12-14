@@ -11,6 +11,7 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 import java.util.Objects;
@@ -311,11 +312,24 @@ public final class SmtcifyHud {
     ) {
         graphics.fill(X, Y, X + width, Y + CARD_HEIGHT, background);
 
-        // Car\u00e1tula (marcador).
+        // Car\u00e1tula real si ya lleg\u00f3; si no, un marcador.
         int coverX = X + PAD;
         int coverY = Y + PAD;
-        graphics.fill(coverX, coverY, coverX + COVER, coverY + COVER, COVER_BG);
-        drawNote(graphics, coverX + COVER / 2, coverY + COVER / 2);
+        Identifier cover = SmtcifyCover.get(
+                media.title, media.artist, media.album, COVER);
+
+        if (cover != null) {
+            int texSize = SmtcifyCover.textureSize();
+
+            graphics.blit(
+                    RenderPipelines.GUI_TEXTURED, cover,
+                    coverX, coverY, 0.0F, 0.0F, COVER, COVER,
+                    texSize, texSize, texSize, texSize);
+        } else {
+            graphics.fill(
+                    coverX, coverY, coverX + COVER, coverY + COVER, COVER_BG);
+            drawNote(graphics, coverX + COVER / 2, coverY + COVER / 2);
+        }
 
         // T\u00edtulo y artista.
         int textX = coverX + COVER + TEXT_GAP;
