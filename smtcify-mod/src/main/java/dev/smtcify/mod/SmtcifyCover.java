@@ -1,3 +1,4 @@
+
 package dev.smtcify.mod;
 
 import com.mojang.blaze3d.platform.NativeImage;
@@ -9,17 +10,18 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-// Descarga la car\u00e1tula desde el helper (ya como PNG cuadrado del tama\u00f1o
-// exacto en p\u00edxeles) y la registra como textura de Minecraft.
 public final class SmtcifyCover {
     private static final String COVER_URL = "http://127.0.0.1:17643/cover?size=";
     private static final int MAX_BYTES = 4 * 1024 * 1024;
-    private static final int MAX_ATTEMPTS = 4;
+    private static final int MAX_ATTEMPTS = 8;
     private static final long RETRY_DELAY_MS = 2500;
+    private static final long STALE_RETRY_DELAY_MS = 700;
     private static final int MIN_SIZE = 32;
     private static final int MAX_SIZE = 256;
 
@@ -32,11 +34,12 @@ public final class SmtcifyCover {
 
     private static final AtomicBoolean BUSY = new AtomicBoolean();
 
-    // Estado que solo toca el hilo de render (attempts tambi\u00e9n lo lee el
-    // hilo de descarga, por eso es volatile).
+    // State accessed by the render thread (attempts is also read by the
+    // download thread, so it is volatile).
     private static String wantedKey = "";
     private static int wantedSize;
     private static volatile int attempts;
+    private static volatile boolean lastStale;
     private static long lastAttempt;
 
     private static String shownKey = "";
@@ -47,9 +50,9 @@ public final class SmtcifyCover {
     private SmtcifyCover() {
     }
 
-    // Devuelve la textura de la canci\u00f3n actual, o null si todav\u00eda no hay
-    // (el HUD dibuja entonces el marcador). Mientras llega la nueva se sigue
-    // mostrando la anterior para evitar parpadeos.
+    // Returns the current track's texture, or null if it is not available yet.
+    // The previous cover remains visible while the new one is being fetched
+    // to prevent flickering. The HUD displays a placeholder when unavailable.
     public static Identifier get(
             String title, String artist, String album, int coverGuiSize) {
         String key = title + "\n" + artist + "\n" + album;
@@ -68,23 +71,22 @@ public final class SmtcifyCover {
 
         if (!upToDate && !BUSY.get()) {
             if (attempts >= MAX_ATTEMPTS) {
-                // Sin car\u00e1tula para esta canci\u00f3n: se quita la anterior.
                 clear();
             } else if (System.currentTimeMillis() - lastAttempt
-                    >= RETRY_DELAY_MS) {
-                start(key, size);
+                    >= (lastStale ? STALE_RETRY_DELAY_MS : RETRY_DELAY_MS)) {
+                start(key, size, title);
             }
         }
 
         return textureId;
     }
 
-    // Lado en p\u00edxeles de la textura que devolvi\u00f3 el \u00faltimo get().
+    // Returns the pixel size of the texture from the last get() call.
     public static int textureSize() {
         return textureSize;
     }
 
-    private static void start(String key, int size) {
+    private static void start(String key, int size, String title) {
         attempts++;
         lastAttempt = System.currentTimeMillis();
         BUSY.set(true);
@@ -92,7 +94,7 @@ public final class SmtcifyCover {
         try {
             EXECUTOR.execute(() -> {
                 try {
-                    fetch(key, size);
+                    fetch(key, size, title);
                 } finally {
                     BUSY.set(false);
                 }
@@ -102,16 +104,16 @@ public final class SmtcifyCover {
         }
     }
 
-    private static void fetch(String key, int size) {
+    private static void fetch(String key, int size, String title) {
         NativeImage image;
 
         try {
-            byte[] data = download(size);
+            byte[] data = download(size, title);
 
             if (data == null) {
                 if (attempts >= MAX_ATTEMPTS) {
                     System.out.println(
-                            "[SMTCify] Sin car\u00e1tula disponible para esta canci\u00f3n.");
+                            "[SMTCify] No cover available for this track.");
                 }
 
                 return;
@@ -120,16 +122,18 @@ public final class SmtcifyCover {
             image = NativeImage.read(data);
         } catch (IOException | RuntimeException exception) {
             System.out.println(
-                    "[SMTCify] No se pudo cargar la car\u00e1tula: " + exception);
+                    "[SMTCify] Failed to load cover: " + exception);
             return;
         }
 
         Minecraft.getInstance().execute(() -> install(key, size, image));
     }
 
-    private static byte[] download(int size) throws IOException {
+    private static byte[] download(int size, String title) throws IOException {
+        String url = COVER_URL + size + "&title="
+                + URLEncoder.encode(title, StandardCharsets.UTF_8);
         HttpURLConnection connection = (HttpURLConnection)
-                new URL(COVER_URL + size).openConnection();
+                new URL(url).openConnection();
 
         connection.setRequestMethod("GET");
         connection.setConnectTimeout(1500);
@@ -137,7 +141,10 @@ public final class SmtcifyCover {
         connection.setUseCaches(false);
 
         try {
-            if (connection.getResponseCode() != 200) {
+            int code = connection.getResponseCode();
+            lastStale = code == 409;
+
+            if (code != 200) {
                 return null;
             }
 
@@ -150,9 +157,9 @@ public final class SmtcifyCover {
         }
     }
 
-    // Se ejecuta en el hilo de render.
+    // Runs on the render thread.
     private static void install(String key, int size, NativeImage image) {
-        // La canci\u00f3n (o el tama\u00f1o) pudo cambiar mientras se descargaba.
+        // The track or requested size may have changed during the download.
         if (!key.equals(wantedKey) || size != wantedSize) {
             image.close();
             return;
