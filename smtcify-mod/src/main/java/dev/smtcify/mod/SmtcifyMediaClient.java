@@ -2,6 +2,9 @@ package dev.smtcify.mod;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -38,6 +41,10 @@ public final class SmtcifyMediaClient {
     private static int failures;
     private static int stoppedPolls;
     private static boolean bridgeUp;
+
+    // Aviso de cambio de canción: última anunciada y candidata por confirmar.
+    private static String announcedKey;
+    private static String candidateKey;
 
     private SmtcifyMediaClient() {
     }
@@ -121,6 +128,8 @@ public final class SmtcifyMediaClient {
         }
 
         current = MediaInfo.disconnected();
+        announcedKey = null;
+        candidateKey = null;
 
         if (bridgeUp) {
             bridgeUp = false;
@@ -134,6 +143,8 @@ public final class SmtcifyMediaClient {
 
         if (!available) {
             stoppedPolls = 0;
+            announcedKey = null;
+            candidateKey = null;
 
             current = MediaInfo.noSession(getString(
                     json, "message",
@@ -168,7 +179,58 @@ public final class SmtcifyMediaClient {
             stoppedPolls = 0;
         }
 
+        maybeNotify(next);
         current = next;
+    }
+
+    // Avisa en el chat cuando cambia la canción. La primera tras conectar no
+    // avisa, y la nueva debe repetirse en 2 consultas seguidas (SMTC a veces
+    // actualiza el título antes que el artista).
+    private static void maybeNotify(MediaInfo next) {
+        if (!next.available || !"Playing".equalsIgnoreCase(next.status)) {
+            return;
+        }
+
+        String key = next.title + "\n" + next.artist;
+
+        if (announcedKey == null) {
+            announcedKey = key;
+            return;
+        }
+
+        if (key.equals(announcedKey)) {
+            candidateKey = null;
+            return;
+        }
+
+        if (!key.equals(candidateKey)) {
+            candidateKey = key;
+            return;
+        }
+
+        announcedKey = key;
+        candidateKey = null;
+
+        if (SmtcifySettings.chatNotifications) {
+            sendChat(next);
+        }
+    }
+
+    private static void sendChat(MediaInfo media) {
+        Component message = Component.literal("\u266A ")
+                .withStyle(ChatFormatting.AQUA)
+                .append(Component.literal(media.title)
+                        .withStyle(ChatFormatting.WHITE))
+                .append(Component.literal(" \u2014 " + media.artist)
+                        .withStyle(ChatFormatting.GRAY));
+
+        Minecraft minecraft = Minecraft.getInstance();
+
+        minecraft.execute(() -> {
+            if (minecraft.player != null) {
+                minecraft.player.sendSystemMessage(message);
+            }
+        });
     }
 
     private static String getString(
