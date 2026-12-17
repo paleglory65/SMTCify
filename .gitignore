@@ -18,3 +18,4 @@ artifacts/
 .env.*
 !.env.example
 bridge-token.txt
+releases/
