@@ -17,8 +17,9 @@ import net.minecraft.resources.Identifier;
 import java.util.Objects;
 
 public final class SmtcifyHud {
-    private static final int X = 8;
-    private static final int Y = 8;
+    // Current card position, recalculated every frame from SmtcifySettings.
+    private static int X = 8;
+    private static int Y = 8;
 
     // Tarjeta activa (hay sesi\u00f3n multimedia).
     private static final int CARD_MAX_WIDTH = 180;
@@ -82,6 +83,14 @@ public final class SmtcifyHud {
 
     // Pantalla de chat o de pausa abierta (la tarjeta se dibuja desde la pantalla).
     private static Screen overlayScreen;
+
+    // Moving the card: click to pick it up, click again to drop it and lock.
+    private static boolean dragging;
+    private static int dragOffsetX;
+    private static int dragOffsetY;
+    private static boolean cardInteractive;
+    private static int cardWidth;
+    private static int cardHeight;
 
     // Estado de los botones, actualizado al dibujar la tarjeta.
     private static boolean controlsActive;
@@ -149,6 +158,8 @@ public final class SmtcifyHud {
                 if (overlayScreen == s) {
                     overlayScreen = null;
                     controlsActive = false;
+                    cardInteractive = false;
+                    dragging = false;
                 }
             });
         });
@@ -182,6 +193,25 @@ public final class SmtcifyHud {
 
     // Devuelve false para consumir el clic y true para dejarlo pasar.
     private static boolean allowClick(MouseButtonEvent event) {
+        if (cardInteractive && event.button() == LEFT_BUTTON) {
+            if (dragging) {
+                SmtcifySettings.hudX = X;
+                SmtcifySettings.hudY = Y;
+                SmtcifySettings.hudLocked = true;
+                SmtcifySettings.save();
+                dragging = false;
+                return false;
+            }
+
+            if (!SmtcifySettings.hudLocked
+                    && insideCard(lastMouseX, lastMouseY)) {
+                dragging = true;
+                dragOffsetX = lastMouseX - X;
+                dragOffsetY = lastMouseY - Y;
+                return false;
+            }
+        }
+
         if (!controlsActive) {
             return true;
         }
@@ -234,6 +264,7 @@ public final class SmtcifyHud {
             boolean interactive
     ) {
         controlsActive = false;
+        cardInteractive = false;
 
         if (!SmtcifySettings.hudEnabled) {
             return;
@@ -256,6 +287,11 @@ public final class SmtcifyHud {
                 )
         );
 
+        boolean cardMode = media.connected && media.available;
+        int height = cardMode ? CARD_HEIGHT : COMPACT_HEIGHT;
+
+        updatePosition(graphics, width, height, interactive, mouseX, mouseY);
+
         int opacity = Math.max(
                 0,
                 Math.min(100, SmtcifySettings.backgroundOpacity)
@@ -274,6 +310,53 @@ public final class SmtcifyHud {
             drawCompact(graphics, font, NO_SESSION_TITLE,
                     NO_SESSION_HINT, width, background);
         }
+
+        if (interactive && !SmtcifySettings.hudLocked) {
+            drawMoveFrame(graphics, width, height);
+        }
+    }
+
+    private static void updatePosition(
+            GuiGraphicsExtractor graphics,
+            int width,
+            int height,
+            boolean interactive,
+            int mouseX,
+            int mouseY
+    ) {
+        int px = SmtcifySettings.hudX;
+        int py = SmtcifySettings.hudY;
+
+        if (dragging && interactive) {
+            px = mouseX - dragOffsetX;
+            py = mouseY - dragOffsetY;
+        }
+
+        X = clamp(px, 0, Math.max(0, graphics.guiWidth() - width));
+        Y = clamp(py, 0, Math.max(0, graphics.guiHeight() - height));
+
+        cardWidth = width;
+        cardHeight = height;
+        cardInteractive = interactive;
+    }
+
+    private static boolean insideCard(int mouseX, int mouseY) {
+        return mouseX >= X && mouseX < X + cardWidth
+                && mouseY >= Y && mouseY < Y + cardHeight;
+    }
+
+    private static void drawMoveFrame(
+            GuiGraphicsExtractor graphics, int width, int height) {
+        int color = dragging ? WHITE : ACCENT;
+
+        graphics.fill(X - 1, Y - 1, X + width + 1, Y, color);
+        graphics.fill(X - 1, Y + height, X + width + 1, Y + height + 1, color);
+        graphics.fill(X - 1, Y, X, Y + height, color);
+        graphics.fill(X + width, Y, X + width + 1, Y + height, color);
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     private static void drawCompact(
@@ -357,10 +440,10 @@ public final class SmtcifyHud {
         buttonsCenterX = centerX;
         buttonsTop = centerY - HIT_HALF_HEIGHT;
         buttonsBottom = centerY + HIT_HALF_HEIGHT;
-        controlsActive = interactive;
+        controlsActive = interactive && SmtcifySettings.hudLocked;
 
         int hover = interactive ? hitTest(mouseX, mouseY) : -1;
-        int iconColor = interactive ? WHITE : MUTED;
+        int iconColor = controlsActive ? WHITE : MUTED;
 
         if (hover >= 0) {
             int offset = hover == 0 ? PREV_OFFSET : hover == 2 ? NEXT_OFFSET : 0;

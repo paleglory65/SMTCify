@@ -7,6 +7,7 @@ import net.minecraft.network.chat.Component;
 
 public final class SmtcifyConfigScreen extends Screen {
     private final Screen parent;
+    private Button lockButton;
 
     public SmtcifyConfigScreen(Screen parent) {
         super(Component.literal("SMTCify Settings"));
@@ -57,10 +58,33 @@ public final class SmtcifyConfigScreen extends Screen {
                 .bounds(x, y + 52, buttonWidth, buttonHeight)
                 .build());
 
+        this.lockButton = this.addRenderableWidget(Button.builder(
+                lockLabel(),
+                button -> {
+                    SmtcifySettings.hudLocked =
+                            !SmtcifySettings.hudLocked;
+                    button.setMessage(lockLabel());
+                    SmtcifySettings.save();
+                })
+                .bounds(x, y + 78, buttonWidth, buttonHeight)
+                .build());
+
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Reset HUD position"),
+                button -> {
+                    SmtcifySettings.hudX = 8;
+                    SmtcifySettings.hudY = 8;
+                    SmtcifySettings.hudLocked = true;
+                    this.lockButton.setMessage(lockLabel());
+                    SmtcifySettings.save();
+                })
+                .bounds(x, y + 104, buttonWidth, buttonHeight)
+                .build());
+
         this.addRenderableWidget(Button.builder(
                 Component.literal("Done"),
                 button -> this.onClose())
-                .bounds(x, y + 84, buttonWidth, buttonHeight)
+                .bounds(x, y + 136, buttonWidth, buttonHeight)
                 .build());
     }
 
@@ -73,6 +97,12 @@ public final class SmtcifyConfigScreen extends Screen {
         return Component.literal(
                 "Chat notifications: "
                         + (SmtcifySettings.chatNotifications ? "ON" : "OFF"));
+    }
+
+    private static Component lockLabel() {
+        return Component.literal(
+                "HUD position: "
+                        + (SmtcifySettings.hudLocked ? "LOCKED" : "UNLOCKED"));
     }
 
     private static Component opacityLabel() {

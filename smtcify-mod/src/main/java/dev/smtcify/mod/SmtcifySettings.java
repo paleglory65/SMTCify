@@ -18,6 +18,9 @@ public final class SmtcifySettings {
     public static boolean hudEnabled = true;
     public static boolean chatNotifications = true;
     public static int backgroundOpacity = 70;
+    public static int hudX = 8;
+    public static int hudY = 8;
+    public static boolean hudLocked = true;
 
     private SmtcifySettings() {
     }
@@ -47,6 +50,9 @@ public final class SmtcifySettings {
                     json, "chatNotifications", chatNotifications);
             backgroundOpacity = Math.max(0, Math.min(100,
                     readInt(json, "backgroundOpacity", backgroundOpacity)));
+            hudX = readInt(json, "hudX", hudX);
+            hudY = readInt(json, "hudY", hudY);
+            hudLocked = readBoolean(json, "hudLocked", hudLocked);
         } catch (Exception exception) {
             System.out.println("[SMTCify] No se pudo leer smtcify.json: "
                     + exception);
@@ -61,6 +67,9 @@ public final class SmtcifySettings {
         json.addProperty("hudEnabled", hudEnabled);
         json.addProperty("chatNotifications", chatNotifications);
         json.addProperty("backgroundOpacity", backgroundOpacity);
+        json.addProperty("hudX", hudX);
+        json.addProperty("hudY", hudY);
+        json.addProperty("hudLocked", hudLocked);
 
         try {
             Files.writeString(temp, GSON.toJson(json) + System.lineSeparator(),
